@@ -1,50 +1,52 @@
+#define _POSIX_C_SOURCE 200809L
+#ifdef __sun
+#define __EXTENSIONS__
+#endif
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 
 #define SOCKET_PATH "./task30.sock"
 
-static int print_uppercase(int client_fd)
+static int print_uppercase(int connection)
 {
-    unsigned char buffer[1024];
+    FILE *input = fdopen(connection, "r");
+    if (input == NULL) {
+        perror("fdopen");
+        close(connection);
+        return EXIT_FAILURE;
+    }
 
-    for (;;) {
-        ssize_t count = read(client_fd, buffer, sizeof(buffer));
+    int result = EXIT_SUCCESS;
+    int ch;
 
-        // клиент закрыл соединение
-        if (count == 0) {
+    // читаем текст до закрытия соединения клиентом
+    while ((ch = fgetc(input)) != EOF) {
+        if (putchar(toupper(ch)) == EOF) {
+            perror("putchar");
+            result = EXIT_FAILURE;
             break;
         }
+    }
 
-        if (count < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-
-            perror("read");
-            return EXIT_FAILURE;
-        }
-
-        for (ssize_t i = 0; i < count; ++i) {
-            buffer[i] = (unsigned char)toupper(buffer[i]);
-        }
-
-        if (fwrite(buffer, 1, (size_t)count, stdout) != (size_t)count) {
-            perror("fwrite");
-            return EXIT_FAILURE;
-        }
+    if (ferror(input)) {
+        perror("read socket");
+        result = EXIT_FAILURE;
     }
 
     if (fflush(stdout) == EOF) {
         perror("fflush");
-        return EXIT_FAILURE;
+        result = EXIT_FAILURE;
     }
 
-    return EXIT_SUCCESS;
+    fclose(input);
+    return result;
 }
 
 int main(void)
@@ -53,39 +55,39 @@ int main(void)
     address.sun_family = AF_UNIX;
     snprintf(address.sun_path, sizeof(address.sun_path), "%s", SOCKET_PATH);
 
-    int server_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (server_fd == -1) {
+    int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (listener == -1) {
         perror("socket");
         return EXIT_FAILURE;
     }
 
-    // связываем сокет с путём в текущей папке
-    if (bind(server_fd, (struct sockaddr *)&address, sizeof(address)) == -1) {
+    if (bind(listener, (struct sockaddr *)&address, sizeof(address)) == -1) {
         perror("bind");
-        close(server_fd);
+        close(listener);
         return EXIT_FAILURE;
     }
 
     int result = EXIT_FAILURE;
 
-    if (listen(server_fd, 1) == -1) {
+    if (listen(listener, 1) == -1) {
         perror("listen");
+        close(listener);
     } else {
         // принимаем одного клиента
-        int client_fd;
+        int connection;
         do {
-            client_fd = accept(server_fd, NULL, NULL);
-        } while (client_fd == -1 && errno == EINTR);
+            connection = accept(listener, NULL, NULL);
+        } while (connection == -1 && errno == EINTR);
 
-        if (client_fd == -1) {
+        if (connection == -1) {
             perror("accept");
-        } else {
-            result = print_uppercase(client_fd);
-            close(client_fd);
+        }
+        close(listener);
+
+        if (connection != -1) {
+            result = print_uppercase(connection);
         }
     }
-
-    close(server_fd);
 
     if (unlink(SOCKET_PATH) == -1) {
         perror("unlink");

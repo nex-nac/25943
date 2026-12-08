@@ -1,16 +1,17 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -std=c99
-LDLIBS = -lsocket -lnsl
 
 all: server client
 
 server: server.c
-	$(CC) $(CFLAGS) server.c -o server $(LDLIBS)
+	libs=""; \
+	if [ "$$(uname -s)" = "SunOS" ]; then libs="-lsocket -lnsl"; fi; \
+	$(CC) $(CFLAGS) server.c -o server $$libs
 
 client: client.c
-	$(CC) $(CFLAGS) client.c -o client $(LDLIBS)
+	libs=""; \
+	if [ "$$(uname -s)" = "SunOS" ]; then libs="-lsocket -lnsl"; fi; \
+	$(CC) $(CFLAGS) client.c -o client $$libs
 
 clean:
 	rm -f server client
-
-.PHONY: all clean
